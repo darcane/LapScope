@@ -373,6 +373,10 @@ function dismissMerges(sigs) {
    worth tidying: either several sittings are waiting, or the library is big
    enough that merging is housekeeping rather than a first decision (#75). */
 const MERGE_HINT_MIN_SITTINGS = 3;
+/* one wording for the banner and the review dialog behind it (#116) */
+const MERGE_PROMISE = "One card, one lap list scored together. Nothing is"
+  + " rewritten — you can ungroup any time.";
+const MERGE_PROMISE_LC = MERGE_PROMISE[0].toLowerCase() + MERGE_PROMISE.slice(1);
 const MERGE_HINT_MIN_SESSIONS = 5;
 
 function renderMergeHint() {
@@ -395,6 +399,12 @@ function renderMergeHint() {
     `${runs} ${lapWord(s.route_kind, runs)} on `
     + `${s.route_name || "this route"} in one sitting — merge them?`;
   host.appendChild(text);
+  // the question alone left people asking what they'd give up (discussion
+  // #94): say what a group is and that it costs nothing, right where it's asked
+  const what = document.createElement("div");
+  what.className = "merge-hint-what";
+  what.textContent = MERGE_PROMISE;
+  host.appendChild(what);
   // the banner speaks for the newest sitting; the queue behind it is the
   // reason the review list exists, so say how deep it is
   if (all.length > 1) {
@@ -514,8 +524,7 @@ async function reviewMerges() {
   const verdict = await showModal({
     title: "Merge suggestions",
     message: "Each row is several attempts at one route in one car, driven in"
-      + " one sitting. Merging groups them into a single card — nothing is"
-      + " rewritten, and you can ungroup at any time.",
+      + ` one sitting. Merged, they become ${MERGE_PROMISE_LC}`,
     extra,
     // sync() can only relabel these once the dialog exists, so they have to
     // start out already counting
