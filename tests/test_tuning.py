@@ -97,3 +97,16 @@ def test_no_full_throttle_gives_empty_curve():
     assert out["curve"] == {"rpm": [], "power_w": [], "torque_nm": []}
     assert all(v is None for v in out["peak"].values())
     assert out["frames"] == 100
+
+
+def test_empty_frames():
+    out = tuning_summary([])
+    assert out["frames"] == 0
+    assert all(v is None for w in out["wheels"].values() for v in w.values())
+    assert out["curve"] == {"rpm": [], "power_w": [], "torque_nm": []}
+    assert all(v is None for v in out["peak"].values())
+
+
+def test_bin_with_exactly_three_frames_is_kept():
+    out = run([pull(4000, 80_000), pull(4005, 80_000), pull(4010, 80_000)])
+    assert len(out["curve"]["rpm"]) == 1

@@ -23,6 +23,7 @@ from ..recorder.laps import (AIRBORNE_MIN_S, AIRBORNE_SLIP_MAX,
                              AIRBORNE_SUSP_MAX, IMPACT_ACCEL, LANDING_GRACE_S,
                              impulsive)
 from ..recorder.reprocess import reprocess_session
+from .tuning import tuning_summary
 from ..recorder.store import (ROUTE_KINDS as store_kinds, ROUTE_OUTLINE_BOX,
                               ROUTE_OUTLINE_DETAIL, lap_anchor, lap_span)
 from ..telemetry.packet import FIELDS, empty_fields, pack, parse
@@ -949,6 +950,25 @@ def lap_data(
 
     return {"lap": lap, "n_frames": len(rows), "dist": dist, "t": t_rel,
             "channels": out, "collisions": collisions, "jumps": jumps}
+
+
+@router.get("/laps/{lap_id}/tuning")
+def lap_tuning(lap_id: int, request: Request) -> dict:
+    """Suspension / tire-temp / full-load power summary for one lap (issue #118).
+
+    Computed from the full-rate kept frames, never the decimated ones. A CSV
+    import has no car, no wheel arrays and no power, so it answers empty."""
+    store = request.app.state.store
+    lap = store.get_lap(lap_id)
+    if lap is None:
+        raise HTTPException(404, "lap not found")
+    session = store.get_session(lap["session_id"])
+    if session is None or session.get("car_ordinal") is None:
+        return {"lap_id": lap_id, "imported": True, "wheels": None,
+                "curve": None, "peak": None, "engine_max_rpm": None,
+                "frames": 0}
+    scan = _LapScan(store.lap_frames(lap), lap["start_distance"] or 0.0)
+    return {"lap_id": lap_id, "imported": False, **tuning_summary(scan)}
 
 
 # CSV export column -> CHANNELS key. Headers carry the canonical unit
