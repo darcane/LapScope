@@ -83,6 +83,8 @@ Then just drive. Telemetry is only sent while you're driving (not in menus). You
   drive — with that best lap racing you as a **ghost**.
 - **Lap comparison** — overlay up to 6 laps, even across sessions, on
   distance-aligned delta, speed, input and slip charts.
+- **Tuning panel** — RPM and gear, power, suspension travel and tire temperature per
+  wheel, and a power-vs-RPM curve, for the laps you compare.
 - **Racing line in 2D and 3D** — colored by speed or tire slip, with elevation and
   drag-to-rotate.
 - **Ghost replay** — the laps you compare race each other on the map, by time or by

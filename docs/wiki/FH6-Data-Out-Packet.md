@@ -43,6 +43,9 @@ Half of LapScope exists to work around what the game *doesn't* send:
 | Game mode (race / Rivals / free roam) | Inferred — see [Event Detection](Event-Detection). `IsRaceOn` does **not** mean "in an event" (below). |
 | Event boundaries / finishes | Inferred from lap fields, the odometer, the race clock, and the stream itself — see [Event Detection](Event-Detection). |
 | Lap-invalidated flag | Inferred dirty-lap flags: ⏪ rewind and 💥 contact — see [Event Detection](Event-Detection). |
+| Camber | Not sent, and not estimated: the Tuning panel shows no camber value. |
+| Tire pressure | Not sent. The Tuning panel can't show it. |
+| Tire temperature zones | One temperature per tire (`TireTemp`), not inner / middle / outer, so a camber-style spread can't be read from it. |
 | Rival / opponent data | Only your car is broadcast, so LapScope compares you against your own best lap and the grip limit. |
 
 ## Field quirks (verified on real captures)
