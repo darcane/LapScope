@@ -5,11 +5,16 @@
    built through analysis.js's makeChart, so they join state.charts and share
    its cursor sync, drag-zoom, pin line and resize. analysis.js only calls in:
    renderTuning() after every drawCharts(), resizeTuning() from its resize
-   handler, and refetchPickData() drops the per-pick cache (p.tuning).
+   handler, and refetchPickData() drops the per-pick caches (p.tuning,
+   p.tuningSummary).
 
-   The channels are fetched lazily — nothing is requested while the panel is
-   closed, and each pick is fetched once (or not at all, when the raw-data
-   toggle already brought every packet field in with p.data). */
+   Under the charts: a per-wheel summary strip and a power & torque vs rpm
+   chart, both from GET /api/laps/{id}/tuning (computed from every kept frame,
+   not the 1500-point resample the charts draw).
+
+   Everything is fetched lazily — nothing is requested while the panel is
+   closed, and each pick is fetched once (the channels not at all, when the
+   raw-data toggle already brought every packet field in with p.data). */
 
 const TUNING_CHANNELS = "rpm,gear,raw_power,"
   + "raw_norm_susp_travel_fl,raw_norm_susp_travel_fr,raw_norm_susp_travel_rl,raw_norm_susp_travel_rr,"
@@ -25,7 +30,9 @@ const IMPORTED_NOTE =
 let tuningWheel = "fl";  // charts 3–4 with several picks; shared, not persisted
 let tuningToken = 0;     // bumped per render: a render overtaken mid-fetch draws nothing
 let tuningCharts = [];   // the uPlot instances this panel created
-const tuningInflight = new Map();  // pick -> { data, promise } while its fetch runs
+let dynoChart = null;    // power & torque vs rpm: its own x axis, so not in state.charts
+// per cache field: pick -> { data, promise } while its fetch runs
+const tuningInflight = { tuning: new Map(), tuningSummary: new Map() };
 
 /* CSV import is the only producer of a session without a car */
 const isImportedPick = (p) => p.session.car_ordinal == null;
@@ -62,28 +69,38 @@ function tuningFrom(d) {
   return { dist: d.dist, channels };
 }
 
-/* Resolves once p.tuning is set, or the fetch failed (apiFetch has said why;
-   the pick is just left out). A response that lands after the pick's data was
-   refetched (reprocess, manual edit) belongs to the old lap rows: dropped. */
-function loadTuning(p) {
-  if (p.tuning) return Promise.resolve();
-  if (getSettings().rawAnalysis && rawLoaded(p)) {
-    p.tuning = tuningFrom(p.data);
-    return Promise.resolve();
-  }
-  const running = tuningInflight.get(p);
+/* Fetch one per-pick cache field (p.tuning, p.tuningSummary) once. Resolves
+   once it is set, or the fetch failed (apiFetch has said why; the pick is just
+   left out). A response that lands after the pick's data was refetched
+   (reprocess, manual edit) belongs to the old lap rows: dropped. */
+function fetchPickField(p, field, url, what, take) {
+  if (p[field]) return Promise.resolve();
+  const inflight = tuningInflight[field];
+  const running = inflight.get(p);
   if (running && running.data === p.data) return running.promise;
   const dataAt = p.data;
-  const promise = apiFetch(
-    `/api/laps/${p.lapId}/data?channels=${TUNING_CHANNELS}&max_points=1500`,
-    { what: "load the tuning data" })
-    .then((d) => { if (p.data === dataAt) p.tuning = tuningFrom(d); })
+  const promise = apiFetch(url, { what })
+    .then((d) => { if (p.data === dataAt) p[field] = take(d); })
     .catch(() => { /* reported by apiFetch */ })
     .finally(() => {
-      if (tuningInflight.get(p)?.promise === promise) tuningInflight.delete(p);
+      if (inflight.get(p)?.promise === promise) inflight.delete(p);
     });
-  tuningInflight.set(p, { data: dataAt, promise });
+  inflight.set(p, { data: dataAt, promise });
   return promise;
+}
+
+/* the along-the-lap channels (p.tuning) and, for a lap with packet data, the
+   per-wheel summary + full-load curve (p.tuningSummary) */
+function loadTuning(p) {
+  const jobs = [];
+  if (!p.tuning && getSettings().rawAnalysis && rawLoaded(p)) p.tuning = tuningFrom(p.data);
+  else jobs.push(fetchPickField(p, "tuning",
+    `/api/laps/${p.lapId}/data?channels=${TUNING_CHANNELS}&max_points=1500`,
+    "load the tuning data", tuningFrom));
+  if (!isImportedPick(p))
+    jobs.push(fetchPickField(p, "tuningSummary", `/api/laps/${p.lapId}/tuning`,
+      "load the tuning summary", (d) => d));
+  return Promise.all(jobs);
 }
 
 /* destroy this panel's charts and take them out of state.charts. drawCharts()
@@ -121,12 +138,15 @@ async function renderTuning() {
   const body = $("#tuning-body");
   const holder = $("#tuning-charts");
   clearTuningCharts();
+  destroyDynoChart();
   if (!toggle || !body || !holder) return;
   bindTuningControls();
   const open = !!getSettings().tuningOpen;
   toggle.setAttribute("aria-expanded", String(open));
   body.hidden = !open;
   holder.innerHTML = "";
+  const extra = tuningExtraHolder(body, holder);
+  extra.innerHTML = "";
   $("#tuning-bar").hidden = true;
   $("#tuning-imported").hidden = true;
   if (!open) return;  // closed: nothing fetched, nothing drawn
@@ -134,7 +154,7 @@ async function renderTuning() {
   const ref = refPick();
   if (!ref) { holder.innerHTML = TUNING_EMPTY; return; }
   const picks = state.picks.filter((p) => p.data);
-  if (picks.some((p) => !p.tuning))
+  if (picks.some((p) => !p.tuning || (!isImportedPick(p) && !p.tuningSummary)))
     holder.innerHTML = `<div class="empty-hint">loading…</div>`;
   await Promise.all(picks.map(loadTuning));
   // a newer render (pick change, settings, wheel switch) owns the panel now,
@@ -142,16 +162,36 @@ async function renderTuning() {
   if (token !== tuningToken || !holder.isConnected) return;
   holder.innerHTML = "";
   drawTuningCharts(ref, picks.filter((p) => p.tuning && p.tuning.dist.length));
-  // Task 4 seam: the per-wheel summary strip and the power-vs-RPM chart
+  drawTuningExtras(extra, picks);
 }
 
-/* Charts the panel owns that are not in state.charts (Task 4's power-vs-RPM
-   chart has its own x axis, so it can't join the track-position set). The
-   ones in state.charts are resized by analysis.js's own loop. */
+/* The strip, the power-vs-rpm chart and the footnote go in a container after
+   the four charts. analysis.html has no slot for it: the pane is cloned from
+   a template, so it is created on the first render into each clone. */
+function tuningExtraHolder(body, holder) {
+  let el = body.querySelector(".tuning-extra");
+  if (!el) {
+    el = document.createElement("div");
+    el.className = "tuning-extra";
+    holder.after(el);
+  }
+  return el;
+}
+
+function destroyDynoChart() {
+  if (dynoChart) dynoChart.destroy();
+  dynoChart = null;
+}
+
+/* Charts the panel owns that are not in state.charts (the power-vs-rpm chart
+   has its own x axis, so it can't join the track-position set). The ones in
+   state.charts are resized by analysis.js's own loop. */
 function resizeTuning() {
   for (const c of tuningCharts)
     if (!state.charts.includes(c) && c.root.isConnected)
       c.setSize({ width: c.root.parentElement.clientWidth, height: c.height });
+  if (dynoChart && dynoChart.root.isConnected)
+    dynoChart.setSize({ width: dynoChart.root.parentElement.clientWidth, height: dynoChart.height });
 }
 
 /* uPlot `init` hooks: they run before the first auto-range and before the
@@ -279,4 +319,120 @@ function drawTuningCharts(ref, picks) {
   chart("Suspension travel (%) — 100 = full compression",
     perWheel("raw_norm_susp_travel", (v) => v * 100), 190);
   chart(`Tire temp (${tempUnit()})`, perWheel("raw_tire_temp", tempFromF), 190);
+}
+
+/* ---------- summary strip + power-vs-rpm chart (GET /laps/{id}/tuning) ---------- */
+
+const DASH = "—";
+const FOOTNOTE =
+  "FH6 sends one temperature per tire (not inner/middle/outer), no tire pressure and no camber value.";
+const fmtRpm = (rpm) => Math.round(rpm).toLocaleString("en-US");
+const fmtPair = (a, b, f) => `${a == null ? DASH : f(a)} / ${b == null ? DASH : f(b)}`;
+
+/* the strip's three rows per lap. Bottoming and topping out are rare — real
+   laps measure 0–0.6 % and 0–3.7 % — so they keep two decimals. */
+const STRIP_ROWS = [
+  { label: () => "susp max / min %",
+    cell: (w) => fmtPair(w.susp_max, w.susp_min, (v) => Math.round(v * 100)) },
+  { label: () => "bottomed / topped %",
+    cell: (w) => fmtPair(w.bottomed_pct, w.topped_pct, (v) => v.toFixed(2)) },
+  { label: () => `temp peak / avg ${tempUnit()}`,
+    cell: (w) => fmtPair(w.temp_peak_f, w.temp_avg_f, (v) => Math.round(tempFromF(v))) },
+];
+
+/* "peak 412 hp @ 7,100 rpm · 520 N·m @ 5,300 rpm"; a summary that failed to
+   load is a dash, a lap with no full-throttle stretch says so */
+function peakText(s) {
+  if (!s) return DASH;
+  const pk = s.peak || {};
+  if (pk.power_w == null && pk.torque_nm == null) return "no full-throttle stretch";
+  const power = pk.power_w == null ? DASH
+    : `${Math.round(powerFromW(pk.power_w))} ${powerUnit()} @ ${fmtRpm(pk.power_rpm)} rpm`;
+  const torque = pk.torque_nm == null ? DASH
+    : `${Math.round(pk.torque_nm)} N·m @ ${fmtRpm(pk.torque_rpm)} rpm`;
+  return `peak ${power} · ${torque}`;
+}
+
+function stripHtml(tuned) {
+  const head = `<thead><tr><th scope="col">Lap</th><td></td>`
+    + TUNING_WHEELS.map((w) => `<th scope="col">${w.toUpperCase()}</th>`).join("")
+    + `<th scope="col">Full-throttle peak</th></tr></thead>`;
+  const body = tuned.map((p) => {
+    const s = p.tuningSummary;
+    const rows = STRIP_ROWS.map((r, i) => {
+      const cells = TUNING_WHEELS.map((w) => {
+        const wheel = s && s.wheels ? s.wheels[w] : null;
+        return `<td>${wheel ? r.cell(wheel) : DASH}</td>`;
+      }).join("");
+      const lead = i ? "" : `<th scope="rowgroup" rowspan="${STRIP_ROWS.length}">${pickLetter(p)}</th>`;
+      const peak = i ? "" : `<td class="tuning-peak" rowspan="${STRIP_ROWS.length}">${peakText(s)}</td>`;
+      return `<tr>${lead}<th scope="row">${r.label()}</th>${cells}${peak}</tr>`;
+    }).join("");
+    return `<tbody style="--pick: ${p.color}">${rows}</tbody>`;
+  }).join("");
+  return `<div class="tuning-strip-wrap"><table class="tuning-strip">`
+    + `<caption>Per wheel, over the whole lap</caption>${head}${body}</table></div>`;
+}
+
+/* Power (solid) and torque (dashed, own N·m axis on the right) against rpm,
+   one pair per lap. The picks' rpm bins differ, so x is their sorted union
+   and a series is null — a gap, never a bridge — where it has no bin. */
+function drawDynoChart(wrap, tuned) {
+  const withCurve = tuned.filter((p) => p.tuningSummary?.curve?.rpm?.length);
+  if (!withCurve.length) {
+    wrap.innerHTML = `<div class="empty-hint">${tuned.some((p) => p.tuningSummary)
+      ? "No full-throttle stretch in these laps" : "The power curve could not be loaded."}</div>`;
+    return;
+  }
+  const xs = [...new Set(withCurve.flatMap((p) => p.tuningSummary.curve.rpm))].sort((a, b) => a - b);
+  const onX = (p, arr, conv) => {
+    const byRpm = new Map(p.tuningSummary.curve.rpm.map((r, i) => [r, arr[i]]));
+    return xs.map((r) => (byRpm.get(r) == null ? null : conv(byRpm.get(r))));
+  };
+  const fmt = (v) => (v == null ? DASH : Math.round(v).toLocaleString("en-US"));
+  const series = [{ label: "rpm", value: (u, v) => fmt(v) }];
+  const data = [xs];
+  for (const p of withCurve) {
+    const c = p.tuningSummary.curve;
+    series.push(
+      { label: `${pickLetter(p)} power`, scale: "power", stroke: p.color, width: 1.6,
+        spanGaps: false, value: (u, v) => fmt(v) },
+      { label: `${pickLetter(p)} torque`, scale: "torque", stroke: p.color, width: 1.3,
+        dash: [5, 5], spanGaps: false, value: (u, v) => fmt(v) });
+    data.push(onX(p, c.power_w, powerFromW), onX(p, c.torque_nm, (v) => v));
+  }
+  const yAxis = (scale, label, extra = {}) => ({ ...AXIS, scale, label, space: 24, ...extra });
+
+  const el = document.createElement("div");
+  el.setAttribute("role", "img");
+  el.setAttribute("aria-label", `Power and torque against engine rpm for lap`
+    + `${withCurve.length > 1 ? "s" : ""} ${withCurve.map(pickLetter).join(", ")}, full-throttle frames only`);
+  wrap.appendChild(el);
+  dynoChart = new uPlot({
+    title: `Power & torque vs RPM (${powerUnit()}, N·m) — full-throttle frames only`,
+    width: el.clientWidth, height: 240,
+    cursor: { drag: { x: true, y: false } },  // no sync key: rpm is not track position
+    scales: { x: { time: false } },
+    axes: [
+      { ...AXIS, label: "rpm", space: 60 },
+      yAxis("power", powerUnit()),
+      yAxis("torque", "N·m", { side: 1, grid: { show: false } }),
+    ],
+    series,
+  }, data, el);
+}
+
+function drawTuningExtras(extra, picks) {
+  const tuned = picks.filter((p) => !isImportedPick(p));
+  if (tuned.length) {
+    extra.insertAdjacentHTML("beforeend", stripHtml(tuned));
+    const wrap = document.createElement("div");
+    wrap.className = "tuning-dyno";
+    extra.appendChild(wrap);
+    drawDynoChart(wrap, tuned);
+  }
+  const note = document.createElement("p");
+  note.className = "raw-hint tuning-footnote";
+  note.textContent = FOOTNOTE;
+  extra.appendChild(note);
 }
