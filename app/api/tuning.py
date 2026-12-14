@@ -9,6 +9,12 @@ normalized 0..1 travel); the browser converts at display time.
 Suspension bands: travel >= SUSP_BOTTOM counts as bottomed out and, on
 grounded frames only, <= SUSP_TOP as topped out (an airborne wheel hangs at
 full droop, which is not the damper running out of stroke).
+
+"Airborne" here is a per-frame test (all four wheels under the laps.py
+travel and slip limits on that one frame), stricter than _LapScan's flight,
+which needs >= 0.12 s of it: a single unloaded frame is excused here too. On
+rough courses topped-out therefore still partly reflects takeoff and landing
+transitions, the frames either side of a flight where some wheel is loaded.
 """
 
 from __future__ import annotations

@@ -6,7 +6,8 @@
    its cursor sync, drag-zoom, pin line and resize. analysis.js only calls in:
    renderTuning() after every drawCharts(), resizeTuning() from its resize
    handler, and refetchPickData() drops the per-pick caches (p.tuning,
-   p.tuningSummary).
+   p.tuningSummary). A wheel switch rebuilds only the two per-wheel charts:
+   the strip and the power-vs-rpm chart don't depend on the wheel.
 
    Under the charts: a per-wheel summary strip and a power & torque vs rpm
    chart, both from GET /api/laps/{id}/tuning (computed from every kept frame,
@@ -30,6 +31,8 @@ const IMPORTED_NOTE =
 let tuningWheel = "fl";  // charts 3–4 with several picks; shared, not persisted
 let tuningToken = 0;     // bumped per render: a render overtaken mid-fetch draws nothing
 let tuningCharts = [];   // the uPlot instances this panel created
+let wheelCharts = [];    // the suspension + tire temp ones: all a wheel switch redraws
+let tuningDrawn = 0;     // the render token whose charts are on screen (0: none yet)
 let dynoChart = null;    // power & torque vs rpm: its own x axis, so not in state.charts
 // per cache field: pick -> { data, promise } while its fetch runs
 const tuningInflight = { tuning: new Map(), tuningSummary: new Map() };
@@ -72,16 +75,24 @@ function tuningFrom(d) {
 /* Fetch one per-pick cache field (p.tuning, p.tuningSummary) once. Resolves
    once it is set, or the fetch failed (apiFetch has said why; the pick is just
    left out). A response that lands after the pick's data was refetched
-   (reprocess, manual edit) belongs to the old lap rows: dropped. */
+   (reprocess, manual edit) belongs to the old lap rows: dropped.
+   A failure is remembered on the pick (p.tuningFailed, p.tuningSummaryFailed)
+   as the p.data it was made for: every render after it — a wheel switch, a
+   unit change — would otherwise ask again and put the same dialog up again.
+   refetchPickData() gives the pick a new p.data, which earns one more try. */
+const failedKey = (field) => `${field}Failed`;
+const pickSettled = (p, field) => !!p[field] || p[failedKey(field)] === p.data;
 function fetchPickField(p, field, url, what, take) {
-  if (p[field]) return Promise.resolve();
+  if (pickSettled(p, field)) return Promise.resolve();
   const inflight = tuningInflight[field];
   const running = inflight.get(p);
   if (running && running.data === p.data) return running.promise;
   const dataAt = p.data;
   const promise = apiFetch(url, { what })
     .then((d) => { if (p.data === dataAt) p[field] = take(d); })
-    .catch(() => { /* reported by apiFetch */ })
+    .catch(() => {  // reported by apiFetch: once, for this p.data
+      if (p.data === dataAt) p[failedKey(field)] = dataAt;
+    })
     .finally(() => {
       if (inflight.get(p)?.promise === promise) inflight.delete(p);
     });
@@ -113,6 +124,56 @@ function clearTuningCharts() {
     if (c.root.isConnected) c.destroy();
   }
   tuningCharts = [];
+  wheelCharts = [];
+}
+
+/* A chart created after drawCharts() (all of this panel's, and the main ones
+   on every settings change) has no cursor. A paused replay that is showing
+   ghosts owns the cursor, so it is put back on every chart; while playing,
+   the next tick does it.
+   Not synchronously: a new uPlot sets its scales in a microtask, so a cursor
+   placed in the same task lands on an unscaled chart, and the chart's first
+   commit then re-fires it as if the mouse had moved there, which scrubs the
+   replay away (to the lap's end, as measured). One frame later every chart
+   is laid out. */
+let redrivePending = false;
+function redriveReplayCursor() {
+  if (redrivePending) return;
+  redrivePending = true;
+  requestAnimationFrame(() => {
+    redrivePending = false;
+    if (replay.engaged && !replay.playing && refPick()) driveChartCursor(replayRefIndex());
+  });
+}
+
+function syncWheelButtons() {
+  for (const b of document.querySelectorAll("#tuning-wheel button"))
+    b.setAttribute("aria-pressed", String(b.dataset.wheel === tuningWheel));
+}
+
+/* A wheel switch: only the suspension and tire temp charts show one wheel, so
+   only they are rebuilt (the RPM and power charts, the strip and the
+   power-vs-rpm chart — its zoom included — stay as they are). A render still
+   fetching draws with the new wheel when it lands. */
+function switchTuningWheel(wheel) {
+  if (tuningWheel === wheel) return;
+  tuningWheel = wheel;
+  syncWheelButtons();
+  const ref = refPick();
+  if (tuningDrawn !== tuningToken || !ref || !$("#tuning-charts")) return;
+  for (const c of wheelCharts) {
+    const i = state.charts.indexOf(c);
+    if (i >= 0) state.charts.splice(i, 1);
+    const j = tuningCharts.indexOf(c);
+    if (j >= 0) tuningCharts.splice(j, 1);
+    const el = c.root.parentElement;
+    c.destroy();
+    el.remove();
+  }
+  wheelCharts = [];
+  drawTuningCharts(ref, state.picks.filter((p) => p.data && p.tuning && p.tuning.dist.length),
+    { wheelOnly: true });
+  redriveReplayCursor();
 }
 
 /* (Re)wire the controls of the currently mounted pane: the template is
@@ -122,14 +183,9 @@ function bindTuningControls() {
     saveSettings({ tuningOpen: !getSettings().tuningOpen });
     renderTuning();
   };
-  for (const b of document.querySelectorAll("#tuning-wheel button")) {
-    b.setAttribute("aria-pressed", String(b.dataset.wheel === tuningWheel));
-    b.onclick = () => {
-      if (tuningWheel === b.dataset.wheel) return;
-      tuningWheel = b.dataset.wheel;
-      renderTuning();
-    };
-  }
+  for (const b of document.querySelectorAll("#tuning-wheel button"))
+    b.onclick = () => switchTuningWheel(b.dataset.wheel);
+  syncWheelButtons();
 }
 
 async function renderTuning() {
@@ -149,20 +205,26 @@ async function renderTuning() {
   extra.innerHTML = "";
   $("#tuning-bar").hidden = true;
   $("#tuning-imported").hidden = true;
-  if (!open) return;  // closed: nothing fetched, nothing drawn
+  if (!open) {  // closed: nothing fetched, nothing drawn
+    redriveReplayCursor();  // drawCharts() may just have rebuilt the main charts
+    return;
+  }
 
   const ref = refPick();
   if (!ref) { holder.innerHTML = TUNING_EMPTY; return; }
   const picks = state.picks.filter((p) => p.data);
-  if (picks.some((p) => !p.tuning || (!isImportedPick(p) && !p.tuningSummary)))
+  if (picks.some((p) => !pickSettled(p, "tuning")
+      || (!isImportedPick(p) && !pickSettled(p, "tuningSummary"))))
     holder.innerHTML = `<div class="empty-hint">loading…</div>`;
   await Promise.all(picks.map(loadTuning));
-  // a newer render (pick change, settings, wheel switch) owns the panel now,
+  // a newer render (pick change, settings) owns the panel now,
   // or the pane this one was drawing into has been replaced
   if (token !== tuningToken || !holder.isConnected) return;
   holder.innerHTML = "";
   drawTuningCharts(ref, picks.filter((p) => p.tuning && p.tuning.dist.length));
   drawTuningExtras(extra, picks);
+  tuningDrawn = token;
+  redriveReplayCursor();
 }
 
 /* The strip, the power-vs-rpm chart and the footnote go in a container after
@@ -258,9 +320,38 @@ function drawGearShifts(u, shifts) {
   ctx.restore();
 }
 
-function drawTuningCharts(ref, picks) {
+/* Mirrors SUSP_BOTTOM / SUSP_TOP in app/api/tuning.py: the strip's bottomed /
+   topped-out percentages count the frames inside these same bands. */
+const SUSP_BOTTOM = 0.98;
+const SUSP_TOP = 0.02;
+const SUSP_BAND_FILL = "rgba(255, 93, 93, 0.3)";  // style.css --bad, faint
+
+/* Travel is 0–100 % by definition: pinned, the chart shows how close a lap
+   came to either stop, where auto-ranging stretched an 85 % peak to the top. */
+function pinSuspensionRange(u) {
+  u.scales.y.range = () => [0, 100];
+}
+
+/* the bottomed-out (>= 98 %) and topped-out (<= 2 %) bands, tinted under the
+   traces (a drawClear hook runs before the grid and the series) */
+function drawSuspensionBands(u) {
+  const { left, top, width, height } = u.bbox;
+  const yBottomed = u.valToPos(SUSP_BOTTOM * 100, "y", true);
+  const yTopped = u.valToPos(SUSP_TOP * 100, "y", true);
+  const ctx = u.ctx;
+  ctx.save();
+  ctx.fillStyle = SUSP_BAND_FILL;
+  ctx.fillRect(left, top, width, yBottomed - top);
+  ctx.fillRect(left, yTopped, width, top + height - yTopped);
+  ctx.restore();
+}
+
+/* the four along-the-lap charts; wheelOnly: just the two per-wheel ones,
+   appended after the RPM and power charts already on screen */
+function drawTuningCharts(ref, picks, { wheelOnly = false } = {}) {
   const holder = $("#tuning-charts");
   if (!picks.length) {
+    if (wheelOnly) return;
     holder.innerHTML = `<div class="empty-hint">No tuning data could be loaded for these laps.</div>`;
     return;
   }
@@ -272,12 +363,14 @@ function drawTuningCharts(ref, picks) {
   const imported = picks.filter(isImportedPick);
   const multi = tuned.length > 1;
 
-  $("#tuning-bar").hidden = !multi;
-  const note = $("#tuning-imported");
-  note.hidden = !imported.length;
-  if (imported.length)
-    note.textContent = `${imported.length > 1 ? "Laps" : "Lap"} `
-      + `${imported.map(pickLetter).join(", ")}: ${IMPORTED_NOTE}`;
+  if (!wheelOnly) {
+    $("#tuning-bar").hidden = !multi;
+    const note = $("#tuning-imported");
+    note.hidden = !imported.length;
+    if (imported.length)
+      note.textContent = `${imported.length > 1 ? "Laps" : "Lap"} `
+        + `${imported.map(pickLetter).join(", ")}: ${IMPORTED_NOTE}`;
+  }
 
   const chart = (title, series, height, hooks = {}) => {
     const el = document.createElement("div");
@@ -290,20 +383,25 @@ function drawTuningCharts(ref, picks) {
     tuningCharts.push(c);
     // created while the other charts are drag-zoomed: join the same window
     if (state.zoomRange) c.setScale("x", { min: state.zoomRange[0], max: state.zoomRange[1] });
+    return c;
   };
   const width = (p) => (p === ref ? 1.6 : 1.2);
 
-  const shifts = ref.tuning ? gearShifts(ref.tuning.dist, ref.tuning.channels.gear) : [];
-  chart("RPM · gear changes on A", picks.map((p) => ({
-    label: pickLetter(p), stroke: p.color, width: width(p), _vals: onA(p, p.tuning.channels.rpm),
-  })), 220, { init: [reserveGearBand], draw: [(u) => drawGearShifts(u, shifts)] });
+  if (!wheelOnly) {
+    const shifts = ref.tuning ? gearShifts(ref.tuning.dist, ref.tuning.channels.gear) : [];
+    chart("RPM · gear changes on A", picks.map((p) => ({
+      label: pickLetter(p), stroke: p.color, width: width(p), _vals: onA(p, p.tuning.channels.rpm),
+    })), 220, { init: [reserveGearBand], draw: [(u) => drawGearShifts(u, shifts)] });
+  }
 
   if (!tuned.length) return;  // nothing below exists in an import
 
-  chart(`Power (${powerUnit()})`, tuned.map((p) => ({
-    label: pickLetter(p), stroke: p.color, width: width(p),
-    _vals: onA(p, p.tuning.channels.raw_power).map((w) => powerFromW(Math.max(0, w))),
-  })), 200);
+  if (!wheelOnly) {
+    chart(`Power (${powerUnit()})`, tuned.map((p) => ({
+      label: pickLetter(p), stroke: p.color, width: width(p),
+      _vals: onA(p, p.tuning.channels.raw_power).map((w) => powerFromW(Math.max(0, w))),
+    })), 200);
+  }
 
   // one pick: its four wheels; several: one series per pick, for one wheel
   const perWheel = (field, conv) => (multi
@@ -316,9 +414,12 @@ function drawTuningCharts(ref, picks) {
         _vals: onA(tuned[0], tuned[0].tuning.channels[`${field}_${w}`]).map(conv),
       })));
 
-  chart("Suspension travel (%) — 100 = full compression",
-    perWheel("raw_norm_susp_travel", (v) => v * 100), 190);
-  chart(`Tire temp (${tempUnit()})`, perWheel("raw_tire_temp", tempFromF), 190);
+  wheelCharts = [
+    chart("Suspension travel (%) — 100 = full compression",
+      perWheel("raw_norm_susp_travel", (v) => v * 100), 190,
+      { init: [pinSuspensionRange], drawClear: [drawSuspensionBands] }),
+    chart(`Tire temp (${tempUnit()})`, perWheel("raw_tire_temp", tempFromF), 190),
+  ];
 }
 
 /* ---------- summary strip + power-vs-rpm chart (GET /laps/{id}/tuning) ---------- */
@@ -329,8 +430,8 @@ const FOOTNOTE =
 const fmtRpm = (rpm) => Math.round(rpm).toLocaleString("en-US");
 const fmtPair = (a, b, f) => `${a == null ? DASH : f(a)} / ${b == null ? DASH : f(b)}`;
 
-/* the strip's three rows per lap. Bottoming and topping out are rare — real
-   laps measure 0–0.6 % and 0–3.7 % — so they keep two decimals. */
+/* the strip's three rows per lap. Bottomed and topped-out shares are usually
+   a few percent of the lap at most, so they keep two decimals. */
 const STRIP_ROWS = [
   { label: () => "susp max / min %",
     cell: (w) => fmtPair(w.susp_max, w.susp_min, (v) => Math.round(v * 100)) },

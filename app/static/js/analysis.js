@@ -2650,9 +2650,10 @@ function drawCharts() {
   ], 140);
 
   // a rebuild (unit change, Tuning toggle, a pick added) keeps the drag-zoom
-  // window the map and the replay are still showing
+  // window the map and the replay are still showing. One chart is enough:
+  // its setScale hook (syncZoom) carries the window to every other one.
   const z = state.zoomRange;
-  if (z) for (const c of state.charts) c.setScale("x", { min: z[0], max: z[1] });
+  if (z && state.charts.length) state.charts[0].setScale("x", { min: z[0], max: z[1] });
 }
 
 /* ---------------- raw data at cursor (Settings → Raw data) ---------------- */
@@ -2778,7 +2779,7 @@ function bindImport() {
 }
 
 /* Dragging a window edge fires `resize` far faster than the ~13 ms a redraw
-   costs, and drawCharts() destroys and reconstructs all five uPlot instances
+   costs, and drawCharts() destroys and reconstructs every uPlot instance
    and re-interpolates every non-reference pick. Coalesce to one frame, and
    resize the charts in place instead of rebuilding them (issue #71). */
 window.addEventListener("resize", rafThrottle(() => {
