@@ -70,9 +70,12 @@ works on whichever laps you have picked, in their colors:
   the trace (for lap A; neutral and reverse are skipped).
 - **Power** — engine power in your power unit (kW / hp / PS). Engine braking is
   clamped to 0 so the chart shows what the engine delivers.
-- **Suspension travel** and **tire temperature** — one chart per wheel. With one
-  lap picked you see all four wheels; with several, a **FL / FR / RL / RR**
-  switcher shows one wheel across the laps.
+- **Suspension travel** and **tire temperature** — one chart each, with a line
+  per wheel. With one lap picked you see all four wheels; with several, a
+  **FL / FR / RL / RR** switcher picks the wheel and each lap gets a line for it.
+  Suspension travel always runs 0–100 %, and the last 2 % at each end is shaded:
+  a line in the top band is the wheel bottoming out, one in the bottom band
+  topping out.
 - **Per-wheel summary strip** — suspension max and min travel (%), time spent
   **bottomed out** and **topped out** (% of the lap), and tire temperature peak and
   average. It is computed from every recorded frame, not the thinned-out chart data.
@@ -81,9 +84,9 @@ works on whichever laps you have picked, in their colors:
   suspension out still counts.
 - **Peak power / peak torque** per lap.
 - **Power and torque vs RPM** — built from full-throttle frames only, in 100-rpm
-  bins, with bins the lap never visited left as gaps. Overlay laps from different
-  engines or cars to compare them. A lap with no full-throttle stretch says so
-  instead of drawing empty axes.
+  bins; a bin the lap never reached, or saw fewer than 3 times, stays a gap.
+  Overlay laps from different engines or cars to compare them. A lap with no
+  full-throttle stretch says so instead of drawing empty axes.
 
 Imported (CSV) laps carry no tuning channels and appear only on the RPM chart.
 FH6 sends one temperature per tire (not inner / middle / outer), no tire pressure
