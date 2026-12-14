@@ -6,6 +6,7 @@
 - [Configuration](Configuration)
 - [Troubleshooting](Troubleshooting)
 - [Capturing an Unrecognized Event](Capturing-an-Unrecognized-Event)
+- [Community Projects](Community-Projects)
 
 **Internals**
 
