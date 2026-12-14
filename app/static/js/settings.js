@@ -24,6 +24,7 @@ const SETTINGS_DEFAULTS = {
   defaultColor: "speed", // "speed" | "slip"
   rawLive: false,       // raw telemetry value grid on the live dashboard
   rawAnalysis: false,   // raw values-at-cursor table on the analysis page
+  tuningOpen: false,    // analysis Tuning panel expanded (its data loads only then)
   onlineChecks: true,   // may this browser contact GitHub at all (issue #76)
 };
 

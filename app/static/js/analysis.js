@@ -983,10 +983,12 @@ function renderLapRows() {
 /* Re-fetch every picked lap's channel data (after a manual edit, or because
    the raw-data toggle changed the channel list). */
 async function refetchPickData() {
-  for (const p of state.picks)
+  for (const p of state.picks) {
     p.data = await apiFetch(
       `/api/laps/${p.lapId}/data?channels=${channelList()}&max_points=1500`,
       { what: "reload the lap data" });
+    delete p.tuning; delete p.tuningSummary;  // tuning.js refetches on next render
+  }
 }
 
 /* Re-fetch the session's laps + every picked lap's data after a manual edit,
@@ -1189,6 +1191,7 @@ function renderPicks() {
   renderTray();
   drawMap();
   drawCharts();
+  renderTuning();
   renderRawSection();
   syncReplayControls();  // after the charts: an engaged replay moves their cursor
   maybeWarnCrossRoute();
@@ -2503,7 +2506,7 @@ function drawPinLine(u) {
   ctx.restore();
 }
 
-function makeChart(el, title, xVals, seriesDefs, height = 150) {
+function makeChart(el, title, xVals, seriesDefs, height = 150, extraHooks = {}) {
   const opts = {
     title, width: el.clientWidth, height,
     cursor: { sync: { key: "fc" } },
@@ -2545,6 +2548,9 @@ function makeChart(el, title, xVals, seriesDefs, height = 150) {
       ...seriesDefs.map((s) => ({ width: 1.6, ...s })),
     ],
   };
+  // a caller's hooks run after the shared ones (pin line, map cursor, zoom)
+  for (const [name, fns] of Object.entries(extraHooks))
+    opts.hooks[name] = [...(opts.hooks[name] || []), ...fns];
   const data = [xVals, ...seriesDefs.map((s) => s._vals)];
   state.charts.push(new uPlot(opts, data, el));
 }
@@ -2772,6 +2778,7 @@ window.addEventListener("resize", rafThrottle(() => {
   drawMap();
   for (const c of state.charts)
     c.setSize({ width: c.root.parentElement.clientWidth, height: c.height });
+  resizeTuning();
 }));
 // live-apply unit / layer / accent changes from the settings panel
 onSettingsChange(() => {
@@ -2785,7 +2792,7 @@ onSettingsChange(() => {
     renderLapRows();
     renderTray();
   }
-  drawMap(); drawCharts(); syncRawSection();
+  drawMap(); drawCharts(); renderTuning(); syncRawSection();
 });
 bindImport();
 bindBrowse();
