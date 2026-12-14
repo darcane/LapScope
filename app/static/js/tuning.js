@@ -375,8 +375,11 @@ function stripHtml(tuned) {
 }
 
 /* Power (solid) and torque (dashed, own N·m axis on the right) against rpm,
-   one pair per lap. The picks' rpm bins differ, so x is their sorted union
-   and a series is null — a gap, never a bridge — where it has no bin. */
+   one pair per lap, on a regular grid of the API's bins (tuning.py
+   CURVE_BIN_RPM). A series is null — a gap, never a bridge — wherever its lap
+   has no bin: the curve drops buckets with too few frames, and the spec keeps
+   those gaps as gaps. */
+const DYNO_BIN_RPM = 100;
 function drawDynoChart(wrap, tuned) {
   const withCurve = tuned.filter((p) => p.tuningSummary?.curve?.rpm?.length);
   if (!withCurve.length) {
@@ -384,10 +387,18 @@ function drawDynoChart(wrap, tuned) {
       ? "No full-throttle stretch in these laps" : "The power curve could not be loaded."}</div>`;
     return;
   }
-  const xs = [...new Set(withCurve.flatMap((p) => p.tuningSummary.curve.rpm))].sort((a, b) => a - b);
+  // x is every bin from the lowest to the highest across the picks, so a bin
+  // a lap lacks is a null — a visible break — even when no other lap has it
+  const bin = (r) => Math.round(r / DYNO_BIN_RPM);
+  const bins = withCurve.flatMap((p) => p.tuningSummary.curve.rpm.map(bin));
+  const lo = Math.min(...bins);
+  const xs = Array.from({ length: Math.max(...bins) - lo + 1 }, (_, i) => (lo + i) * DYNO_BIN_RPM);
   const onX = (p, arr, conv) => {
-    const byRpm = new Map(p.tuningSummary.curve.rpm.map((r, i) => [r, arr[i]]));
-    return xs.map((r) => (byRpm.get(r) == null ? null : conv(byRpm.get(r))));
+    const out = new Array(xs.length).fill(null);
+    p.tuningSummary.curve.rpm.forEach((r, i) => {
+      if (arr[i] != null) out[bin(r) - lo] = conv(arr[i]);
+    });
+    return out;
   };
   const fmt = (v) => (v == null ? DASH : Math.round(v).toLocaleString("en-US"));
   const series = [{ label: "rpm", value: (u, v) => fmt(v) }];
