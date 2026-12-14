@@ -2648,6 +2648,11 @@ function drawCharts() {
     { label: "front", stroke: "#fbbf24", _vals: onA("slip_front") },
     { label: "rear", stroke: "#f87171", _vals: onA("slip_rear") },
   ], 140);
+
+  // a rebuild (unit change, Tuning toggle, a pick added) keeps the drag-zoom
+  // window the map and the replay are still showing
+  const z = state.zoomRange;
+  if (z) for (const c of state.charts) c.setScale("x", { min: z[0], max: z[1] });
 }
 
 /* ---------------- raw data at cursor (Settings → Raw data) ---------------- */
@@ -2731,8 +2736,10 @@ function updateRawTable(idx) {
 /* The toggle can arrive when the picks were fetched without raw channels —
    refetch once, then build the table. */
 async function syncRawSection() {
-  if (getSettings().rawAnalysis && state.picks.some((p) => p.data && !rawLoaded(p)))
+  if (getSettings().rawAnalysis && state.picks.some((p) => p.data && !rawLoaded(p))) {
     await refetchPickData();
+    renderTuning();  // the refetch dropped p.tuning (and any tuning fetch in flight)
+  }
   renderRawSection();
 }
 

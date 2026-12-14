@@ -154,8 +154,40 @@ function resizeTuning() {
       c.setSize({ width: c.root.parentElement.clientWidth, height: c.height });
 }
 
-/* 1 px tick + gear number at each of lap A's gear changes, along the bottom
-   of the RPM chart */
+/* uPlot `init` hooks: they run before the first auto-range and before the
+   axes are first laid out, and change the instance, not makeChart's shared
+   options. */
+
+/* The panel's charts are short, and the default 30 px between y ticks left
+   one or two labels on them: magnitude couldn't be read off. */
+const TUNING_TICK_SPACE = 20;
+function denseYTicks(u) {
+  u.axes[1].space = () => TUNING_TICK_SPACE;
+}
+
+/* Stretch the RPM chart's y range downwards so the bottom GEAR_BAND of the
+   plot is empty, and the gear numbers drawn there never sit on a trace.
+   Wrapping the scale's own range keeps the band through every re-range
+   (zoom, setSize). The stretch can reach below 0 rpm on a lap that idles;
+   those ticks, labels and grid lines are filtered out. */
+const GEAR_BAND = 0.2;  // share of the plot height kept for the gear numbers
+function reserveGearBand(u) {
+  const y = u.scales.y;
+  const base = y.range;
+  y.range = (self, min, max, key) => {
+    const [lo, hi] = base(self, min, max, key);
+    return [lo - (hi - lo) * GEAR_BAND / (1 - GEAR_BAND), hi];
+  };
+  const ax = u.axes[1];
+  const noNegative = (f) => (self, splits, ...rest) =>
+    f(self, splits, ...rest).map((v) => (v != null && v < 0 ? null : v));
+  ax.filter = noNegative(ax.filter);
+  ax.ticks.filter = noNegative(ax.ticks.filter);
+  ax.grid.filter = noNegative(ax.grid.filter);
+}
+
+/* 1 px tick + gear number at each of lap A's gear changes, in the empty band
+   along the bottom of the RPM chart (reserveGearBand) */
 function drawGearShifts(u, shifts) {
   if (!shifts.length) return;
   const pr = uPlot.pxRatio || window.devicePixelRatio || 1;
@@ -207,12 +239,13 @@ function drawTuningCharts(ref, picks) {
     note.textContent = `${imported.length > 1 ? "Laps" : "Lap"} `
       + `${imported.map(pickLetter).join(", ")}: ${IMPORTED_NOTE}`;
 
-  const chart = (title, series, height, hooks) => {
+  const chart = (title, series, height, hooks = {}) => {
     const el = document.createElement("div");
     el.setAttribute("role", "img");
     el.setAttribute("aria-label", `${title}, along lap A's track position`);
     holder.appendChild(el);
-    makeChart(el, title, x, series, height, hooks);
+    makeChart(el, title, x, series, height,
+      { ...hooks, init: [denseYTicks, ...(hooks.init || [])] });
     const c = state.charts[state.charts.length - 1];
     tuningCharts.push(c);
     // created while the other charts are drag-zoomed: join the same window
@@ -223,14 +256,14 @@ function drawTuningCharts(ref, picks) {
   const shifts = ref.tuning ? gearShifts(ref.tuning.dist, ref.tuning.channels.gear) : [];
   chart("RPM · gear changes on A", picks.map((p) => ({
     label: pickLetter(p), stroke: p.color, width: width(p), _vals: onA(p, p.tuning.channels.rpm),
-  })), 150, { draw: [(u) => drawGearShifts(u, shifts)] });
+  })), 220, { init: [reserveGearBand], draw: [(u) => drawGearShifts(u, shifts)] });
 
   if (!tuned.length) return;  // nothing below exists in an import
 
   chart(`Power (${powerUnit()})`, tuned.map((p) => ({
     label: pickLetter(p), stroke: p.color, width: width(p),
     _vals: onA(p, p.tuning.channels.raw_power).map((w) => powerFromW(Math.max(0, w))),
-  })), 140);
+  })), 200);
 
   // one pick: its four wheels; several: one series per pick, for one wheel
   const perWheel = (field, conv) => (multi
@@ -244,6 +277,6 @@ function drawTuningCharts(ref, picks) {
       })));
 
   chart("Suspension travel (%) — 100 = full compression",
-    perWheel("raw_norm_susp_travel", (v) => v * 100), 150);
-  chart(`Tire temp (${tempUnit()})`, perWheel("raw_tire_temp", tempFromF), 150);
+    perWheel("raw_norm_susp_travel", (v) => v * 100), 190);
+  chart(`Tire temp (${tempUnit()})`, perWheel("raw_tire_temp", tempFromF), 190);
 }
