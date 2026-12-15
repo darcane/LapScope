@@ -159,6 +159,25 @@ function driveChartCursor(idx) {
   }
 }
 
+/* A chart that was just built (drawCharts() rebuilds every main chart on a
+   pick change, the Tuning panel adds its own) has no cursor. A paused replay
+   that is showing ghosts owns the cursor, so it is put back on every chart;
+   while playing, the next tick does it.
+   Not synchronously: a new uPlot sets its scales in a microtask, so a cursor
+   placed in the same task lands on an unscaled chart, and the chart's first
+   commit then re-fires it as if the mouse had moved there, which scrubs the
+   replay away to the lap's end (#119). One frame later every chart is laid
+   out. */
+let redrivePending = false;
+function redriveReplayCursor() {
+  if (redrivePending) return;
+  redrivePending = true;
+  requestAnimationFrame(() => {
+    redrivePending = false;
+    if (replay.engaged && !replay.playing && refPick()) driveChartCursor(replayRefIndex());
+  });
+}
+
 /* setMapCursor's first question: does the replay own the cursor? While it is
    engaged, our own moves only update the raw table; a hover on a chart pauses
    playback and scrubs the replay to that spot. */
@@ -248,8 +267,11 @@ function syncReplayControls() {
   for (const b of bar.querySelectorAll("#rp-align button"))
     b.setAttribute("aria-pressed", String(b.dataset.align === replay.mode));
   followSync();
-  if (replay.engaged) replayUpdate({ drive: !replay.playing });
-  else $("#rp-gap").textContent = "";
+  if (replay.engaged) {
+    // the charts may have been rebuilt in this same task (renderPicks)
+    replayUpdate({ drive: false });
+    if (!replay.playing) redriveReplayCursor();
+  } else $("#rp-gap").textContent = "";
 }
 
 /* wired by mountDetail on every pane clone */
