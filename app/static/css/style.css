@@ -1312,6 +1312,7 @@ table.laps .run-when .lap-act {
   font-size: 0.85rem;
   line-height: 1.45;
 }
+.merge-hint-what,
 .merge-hint-more { color: var(--muted); font-size: 0.8rem; margin-top: 3px; }
 .merge-hint-actions { display: flex; gap: 6px; margin-top: 7px; }
 .merge-hint-actions button { flex: 1; font-size: 0.8rem; }
