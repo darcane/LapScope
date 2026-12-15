@@ -59,6 +59,7 @@ SEL_BROWSE_BAR = ".browse-bar"
 SEL_MODAL_OPEN = "dialog.modal[open]"
 SEL_EXPORT_CHOICE = "dialog.modal[open] .export-choice"
 SEL_CHARTS_READY = "#charts .uplot"
+SEL_TUNING_READY = "#tuning-section .tuning-extra .uplot"  # the power-vs-rpm chart: drawn last
 SEL_TRACKMAP = "#trackmap"
 SEL_CONN_CHIP = "#conn"
 SEL_DASH_READY = "#cockpit-stage canvas"  # Pixi appends it once a renderer starts
@@ -545,6 +546,18 @@ def shot_analysis_still(browser, server, shot, _db) -> bytes:
         ctx.close()
 
 
+def shot_tuning(browser, server, shot, _db) -> bytes:
+    # the shot's settings open the panel; its channels are fetched after the
+    # main charts are drawn, so wait for the panel's own last chart
+    ctx, page = open_analysis(browser, server.base, shot)
+    try:
+        page.wait_for_selector(SEL_TUNING_READY, timeout=30000)
+        page.wait_for_timeout(int(shot.get("settle_ms", 600)))
+        return _shoot(page, shot)
+    finally:
+        ctx.close()
+
+
 def shot_settings(browser, server, shot, _db) -> bytes:
     ctx, page = open_analysis(browser, server.base, {**shot, "laps": []})
     try:
@@ -720,6 +733,7 @@ RECIPES: dict[str, Callable] = {
     "ghost-replay": shot_ghost_replay,
     "cockpit-portrait": shot_accent_live,   # a live still; the viewport makes it tall
     "analysis-compare": shot_analysis_still,
+    "tuning-panel": shot_tuning,
     "track-map": shot_analysis_still,
     "track-map-3d-jumps": shot_analysis_still,
     "track-map-3d-animated": shot_map_animated,

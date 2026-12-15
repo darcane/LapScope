@@ -66,6 +66,8 @@ A collapsible **Tuning** panel under *Lap comparison* (closed by default, and it
 remembers whether you left it open) for tuning a car against your own laps. It
 works on whichever laps you have picked, in their colors:
 
+![The Tuning panel comparing two laps: RPM and gear, power, suspension travel and tire temperature, the per-wheel summary strip, and power and torque vs RPM](https://raw.githubusercontent.com/darcane/LapScope/main/docs/media/tuning-panel.png)
+
 - **RPM and gear** — engine RPM along the lap, with the gear number in a band under
   the trace (for lap A; neutral and reverse are skipped).
 - **Power** — engine power in your power unit (kW / hp / PS). Engine braking is

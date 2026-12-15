@@ -86,6 +86,24 @@
       "max_height": 1500
     },
     {
+      "output": "tuning-panel.png",
+      "kind": "still",
+      "session": 714,
+      "laps": [
+        553,
+        555
+      ],
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "settings": {
+        "tuningOpen": true
+      },
+      "element": "#tuning-section",
+      "max_height": 2200
+    },
+    {
       "output": "track-map.png",
       "kind": "still",
       "session": 571,
