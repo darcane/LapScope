@@ -993,10 +993,12 @@ function renderLapRows() {
 /* Re-fetch every picked lap's channel data (after a manual edit, or because
    the raw-data toggle changed the channel list). */
 async function refetchPickData() {
-  for (const p of state.picks)
+  for (const p of state.picks) {
     p.data = await apiFetch(
       `/api/laps/${p.lapId}/data?channels=${channelList()}&max_points=1500`,
       { what: "reload the lap data" });
+    delete p.tuning; delete p.tuningSummary;  // tuning.js refetches on next render
+  }
 }
 
 /* Re-fetch the session's laps + every picked lap's data after a manual edit,
@@ -1199,6 +1201,7 @@ function renderPicks() {
   renderTray();
   drawMap();
   drawCharts();
+  renderTuning();
   renderRawSection();
   syncReplayControls();  // after the charts: an engaged replay moves their cursor
   maybeWarnCrossRoute();
@@ -2513,7 +2516,7 @@ function drawPinLine(u) {
   ctx.restore();
 }
 
-function makeChart(el, title, xVals, seriesDefs, height = 150) {
+function makeChart(el, title, xVals, seriesDefs, height = 150, extraHooks = {}) {
   const opts = {
     title, width: el.clientWidth, height,
     cursor: { sync: { key: "fc" } },
@@ -2555,6 +2558,9 @@ function makeChart(el, title, xVals, seriesDefs, height = 150) {
       ...seriesDefs.map((s) => ({ width: 1.6, ...s })),
     ],
   };
+  // a caller's hooks run after the shared ones (pin line, map cursor, zoom)
+  for (const [name, fns] of Object.entries(extraHooks))
+    opts.hooks[name] = [...(opts.hooks[name] || []), ...fns];
   const data = [xVals, ...seriesDefs.map((s) => s._vals)];
   state.charts.push(new uPlot(opts, data, el));
 }
@@ -2652,6 +2658,12 @@ function drawCharts() {
     { label: "front", stroke: "#fbbf24", _vals: onA("slip_front") },
     { label: "rear", stroke: "#f87171", _vals: onA("slip_rear") },
   ], 140);
+
+  // a rebuild (unit change, Tuning toggle, a pick added) keeps the drag-zoom
+  // window the map and the replay are still showing. One chart is enough:
+  // its setScale hook (syncZoom) carries the window to every other one.
+  const z = state.zoomRange;
+  if (z && state.charts.length) state.charts[0].setScale("x", { min: z[0], max: z[1] });
 }
 
 /* ---------------- raw data at cursor (Settings → Raw data) ---------------- */
@@ -2735,8 +2747,10 @@ function updateRawTable(idx) {
 /* The toggle can arrive when the picks were fetched without raw channels —
    refetch once, then build the table. */
 async function syncRawSection() {
-  if (getSettings().rawAnalysis && state.picks.some((p) => p.data && !rawLoaded(p)))
+  if (getSettings().rawAnalysis && state.picks.some((p) => p.data && !rawLoaded(p))) {
     await refetchPickData();
+    renderTuning();  // the refetch dropped p.tuning (and any tuning fetch in flight)
+  }
   renderRawSection();
 }
 
@@ -2775,13 +2789,14 @@ function bindImport() {
 }
 
 /* Dragging a window edge fires `resize` far faster than the ~13 ms a redraw
-   costs, and drawCharts() destroys and reconstructs all five uPlot instances
+   costs, and drawCharts() destroys and reconstructs every uPlot instance
    and re-interpolates every non-reference pick. Coalesce to one frame, and
    resize the charts in place instead of rebuilding them (issue #71). */
 window.addEventListener("resize", rafThrottle(() => {
   drawMap();
   for (const c of state.charts)
     c.setSize({ width: c.root.parentElement.clientWidth, height: c.height });
+  resizeTuning();
 }));
 // live-apply unit / layer / accent changes from the settings panel
 onSettingsChange(() => {
@@ -2795,7 +2810,7 @@ onSettingsChange(() => {
     renderLapRows();
     renderTray();
   }
-  drawMap(); drawCharts(); syncRawSection();
+  drawMap(); drawCharts(); renderTuning(); syncRawSection();
 });
 bindImport();
 bindBrowse();

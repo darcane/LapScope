@@ -60,6 +60,39 @@ exact spot.
 
 ![Analysis lap comparison](https://raw.githubusercontent.com/darcane/LapScope/main/docs/media/analysis-compare.png)
 
+### Tuning
+
+A collapsible **Tuning** panel under *Lap comparison* (closed by default, and it
+remembers whether you left it open) for tuning a car against your own laps. It
+works on whichever laps you have picked, in their colors:
+
+- **RPM and gear** — engine RPM along the lap, with the gear number in a band under
+  the trace (for lap A; neutral and reverse are skipped).
+- **Power** — engine power in your power unit (kW / hp / PS). Engine braking is
+  clamped to 0 so the chart shows what the engine delivers.
+- **Suspension travel** and **tire temperature** — one chart each, with a line
+  per wheel. With one lap picked you see all four wheels; with several, a
+  **FL / FR / RL / RR** switcher picks the wheel and each lap gets a line for it.
+  Suspension travel always runs 0–100 %, and the last 2 % at each end is shaded:
+  a line in the top band is the wheel bottoming out, one in the bottom band
+  topping out.
+- **Per-wheel summary strip** — suspension max and min travel (%), time spent
+  **bottomed out** and **topped out** (% of the lap), and tire temperature peak and
+  average. It is computed from every recorded frame, not the thinned-out chart data.
+  Airborne frames are left out of the minimum and the topped-out figure (a wheel
+  hanging in the air is not a stiff spring), but a landing that bottoms the
+  suspension out still counts.
+- **Peak power / peak torque** per lap.
+- **Power and torque vs RPM** — built from full-throttle frames only, in 100-rpm
+  bins; a bin the lap never reached, or saw fewer than 3 times, stays a gap.
+  Overlay laps from different engines or cars to compare them. A lap with no
+  full-throttle stretch says so instead of drawing empty axes.
+
+Imported (CSV) laps carry no tuning channels and appear only on the RPM chart.
+FH6 sends one temperature per tire (not inner / middle / outer), no tire pressure
+and no camber value, so none of those can be shown; see
+[the packet's missing fields](FH6-Data-Out-Packet).
+
 ## Track map, 2D and 3D
 
 Your **racing line colored by speed or tire slip**. The 3D view uses the packet's

@@ -166,6 +166,22 @@
       <h2>Lap comparison <span id="cmp-label" style="text-transform:none"></span></h2>
       <div class="charts" id="charts"><div class="empty-hint">Tag laps in the table above (or ＋ on a session card) to compare.</div></div>
     </section>
+    <!-- collapsed by default and remembered (settings.tuningOpen): its channels
+         are fetched only while it is open (tuning.js) -->
+    <section class="panel" id="tuning-section">
+      <h2><button type="button" id="tuning-toggle" class="panel-toggle"
+                  aria-expanded="false" aria-controls="tuning-body">Tuning — RPM &amp; gear, power, suspension, tire temps</button></h2>
+      <div id="tuning-body" hidden>
+        <div class="tuning-bar" id="tuning-bar" hidden>
+          <span class="tuning-bar-label" id="tuning-wheel-label">Wheel</span>
+          <span class="seg" id="tuning-wheel" role="group" aria-labelledby="tuning-wheel-label">
+            <button type="button" data-wheel="fl" aria-pressed="true">FL</button><button type="button" data-wheel="fr" aria-pressed="false">FR</button><button type="button" data-wheel="rl" aria-pressed="false">RL</button><button type="button" data-wheel="rr" aria-pressed="false">RR</button>
+          </span>
+        </div>
+        <p class="raw-hint" id="tuning-imported" hidden></p>
+        <div class="charts" id="tuning-charts"></div>
+      </div>
+    </section>
     <section class="panel" id="raw-section" style="display:none">
       <h2>Raw data at cursor <span id="raw-pos" style="text-transform:none"></span></h2>
       <p class="raw-hint">Hover a comparison chart — every packet channel at that spot, per picked lap,
@@ -186,5 +202,6 @@
 <script src="js/analysis-map.js"></script>
 <script src="js/analysis-replay.js"></script>
 <script src="js/analysis.js"></script>
+<script src="js/tuning.js"></script>
 </body>
 </html>

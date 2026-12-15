@@ -1730,3 +1730,61 @@ def test_ws_live_lets_go_as_soon_as_the_socket_closes():
     asyncio.run(ws_live(ws))
     assert ws.accepted
     assert not hub._subscribers, "the queue outlived the socket"
+
+
+# ------------------------- tuning summary (issue #118) -------------------------
+
+
+def test_tuning_endpoint_shape(tmp_path):
+    from app.api.routes import lap_data, lap_tuning
+
+    def scenario(sim):
+        sim.event(120, "event")
+        sim.race_off()
+
+    store = run(scenario, tmp_path)
+    lap = completed_laps(store, sessions(store)[0]["id"])[0]
+    req = _request_for(store)
+    out = lap_tuning(lap["id"], req)
+    assert out["lap_id"] == lap["id"]
+    assert out["imported"] is False
+    assert set(out["wheels"]) == {"fl", "fr", "rl", "rr"}
+    assert out["frames"] == lap_data(lap["id"], req, "speed_kmh", 500)["n_frames"]
+
+
+def test_tuning_endpoint_skips_rewound_frames(tmp_path):
+    from app.api.routes import _LapScan, lap_tuning
+
+    store = _dirty_store(tmp_path)
+    req = _request_for(store)
+    lap = next(lap for lap in completed_laps(store, sessions(store)[0]["id"])
+               if "rewind" in flags_of(lap))
+    rows = store.lap_frames(lap)
+    kept = sum(1 for _ in _LapScan(rows, lap["start_distance"] or 0.0))
+    out = lap_tuning(lap["id"], req)
+    assert out["frames"] == kept
+    assert kept < len(rows)
+
+
+def test_tuning_endpoint_imported_lap(tmp_path):
+    from app.api.routes import export_session_csv, import_csv, lap_tuning, session_laps
+
+    store = _dirty_store(tmp_path)
+    sid = sessions(store)[0]["id"]
+    text = _csv_text(export_session_csv(sid, _request_for(store)))
+    store = Store(store.db_path)
+    out = asyncio.run(import_csv(_import_request(store, text), name="Tuning import"))
+    lap = session_laps(out["session_id"], _request_for(store))["laps"][0]
+    res = lap_tuning(lap["id"], _request_for(store))
+    assert res["imported"] is True
+    assert res["wheels"] is None and res["curve"] is None
+    assert res["frames"] == 0
+
+
+def test_tuning_endpoint_unknown_lap_404(tmp_path):
+    from app.api.routes import lap_tuning
+
+    store = _dirty_store(tmp_path)
+    with pytest.raises(HTTPException) as e:
+        lap_tuning(999999, _request_for(store))
+    assert e.value.status_code == 404
