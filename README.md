@@ -155,6 +155,12 @@ FH6 ──UDP 9999──▶ asyncio listener ──▶ parser (324-byte Data Out
 A single FastAPI app with a vanilla-JS frontend (no build step). Packet layout
 reference: [FH6 Data Out documentation](https://support.forza.net/hc/en-us/articles/51744149102611-Forza-Horizon-6-Data-Out-Documentation).
 
+## Community projects
+
+Built on LapScope by others: **[Splittime](https://github.com/adrianhensler/splittime)**
+tracks your times against a friend's. The full list is on the
+**[Community Projects](../../wiki/Community-Projects)** wiki page.
+
 ## Contributing
 
 [Issues](../../issues) and PRs welcome — especially **captures of event types that

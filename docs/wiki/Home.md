@@ -24,6 +24,8 @@ know how the inference actually works.
   session with `LS_KEEP_DISCARDED=1`, dump its signals with
   `tools/inspect_session.py`, and file a capture issue so support can be added.
   **This is the most valuable way to contribute.**
+- **[Community Projects](Community-Projects)** — tools other people have built
+  on LapScope's data, such as Splittime for racing a friend's times.
 
 ## Internals
 
