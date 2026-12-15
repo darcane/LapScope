@@ -127,25 +127,6 @@ function clearTuningCharts() {
   wheelCharts = [];
 }
 
-/* A chart created after drawCharts() (all of this panel's, and the main ones
-   on every settings change) has no cursor. A paused replay that is showing
-   ghosts owns the cursor, so it is put back on every chart; while playing,
-   the next tick does it.
-   Not synchronously: a new uPlot sets its scales in a microtask, so a cursor
-   placed in the same task lands on an unscaled chart, and the chart's first
-   commit then re-fires it as if the mouse had moved there, which scrubs the
-   replay away (to the lap's end, as measured). One frame later every chart
-   is laid out. */
-let redrivePending = false;
-function redriveReplayCursor() {
-  if (redrivePending) return;
-  redrivePending = true;
-  requestAnimationFrame(() => {
-    redrivePending = false;
-    if (replay.engaged && !replay.playing && refPick()) driveChartCursor(replayRefIndex());
-  });
-}
-
 function syncWheelButtons() {
   for (const b of document.querySelectorAll("#tuning-wheel button"))
     b.setAttribute("aria-pressed", String(b.dataset.wheel === tuningWheel));
