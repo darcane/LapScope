@@ -27,7 +27,7 @@ SHOT_LIST = ["hero.gif", "analysis-compare.png", "track-map.png", "track-map-3d-
              "track-map-3d-animated.gif", "session-list.png", "session-sidebar.png",
              "settings.png", "accent-live-sunset.png", "paused-chip.png",
              "browse-bar-menu.png", "csv-export-choice.png", "launcher-window.png",
-             "ghost-replay.gif", "cockpit-portrait.png"]
+             "ghost-replay.gif", "cockpit-portrait.png", "tuning-panel.png"]
 
 
 def shot(output="a.png", kind="still", session=1, laps=(), **kw):
