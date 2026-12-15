@@ -373,11 +373,12 @@ function dismissMerges(sigs) {
    worth tidying: either several sittings are waiting, or the library is big
    enough that merging is housekeeping rather than a first decision (#75). */
 const MERGE_HINT_MIN_SITTINGS = 3;
+const MERGE_HINT_MIN_SESSIONS = 5;
+
 /* one wording for the banner and the review dialog behind it (#116) */
 const MERGE_PROMISE = "One card, one lap list scored together. Nothing is"
   + " rewritten — you can ungroup any time.";
 const MERGE_PROMISE_LC = MERGE_PROMISE[0].toLowerCase() + MERGE_PROMISE.slice(1);
-const MERGE_HINT_MIN_SESSIONS = 5;
 
 function renderMergeHint() {
   const host = $("#merge-hint");
