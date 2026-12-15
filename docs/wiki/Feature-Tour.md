@@ -150,6 +150,17 @@ session's actions, each with a line saying what it reaches:
 
 ![Browse bar and the session header menu](https://raw.githubusercontent.com/darcane/LapScope/main/docs/media/browse-bar-menu.png)
 
+### Run groups: merging a sitting's attempts
+
+Every restart in Horizon is a new session, so grinding one event leaves a stack of
+cards. Once you have some history, a banner above the list offers to **merge** a
+sitting's attempts (same route, same car, one sitting) into a **run group**: one
+card, one lap list scored together, so the best lap and the gaps compare every
+attempt. Nothing is rewritten — frames, laps and your manual edits stay on their
+sessions, and **Ungroup** in the group's ⋯ menu splits it back at any time.
+**Not now** hides that suggestion for good; **Merge runs** in a session's header
+does the same by hand, and lets you name the group.
+
 ## Automatic event detection
 
 Races, Rivals, sprints, drags, touge, cross-country and **World Time Attack** are
